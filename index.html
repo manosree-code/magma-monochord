@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magma Monochord — 2D Volcanic Training Room</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="stage">
+    <canvas id="scene"></canvas>
+
+    <div class="hud">
+      <div class="hud-left">
+        <h1>MAGMA MONOCHORD</h1>
+        <p class="subtitle">Volcanic Training Room</p>
+      </div>
+
+      <div class="hud-right">
+        <div class="combo-box" id="comboBox">
+          <span class="combo-count" id="comboCount">0</span>
+          <span class="combo-label">COMBO</span>
+        </div>
+        <div class="controls-bar">
+          <button id="lavaToggle" title="Cycle lava glow intensity">Lava: High</button>
+          <button id="emberToggle" title="Toggle rising embers">Embers: On</button>
+          <button id="audioToggle" title="Toggle ambient volcanic audio">Sound: Off</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hints">
+      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+      <span><kbd>W</kbd> / <kbd>Space</kbd> Jump</span>
+      <span><kbd>J</kbd> / <kbd>Click</kbd> Strike Dummy</span>
+      <span><kbd>Shift</kbd> Dash</span>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
