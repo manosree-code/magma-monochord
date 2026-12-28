@@ -37,11 +37,23 @@
     if (!keys.has(k)) {
       if (k === "j") triggerAttack();
       if (k === "shift") triggerDash();
-      if (k === "w" || k === "arrowup" || k === " ") triggerJump();
+      if (k === "w" || k === "arrowup" || k === " ") {
+        player.jumpBuffer = 0.14;
+      }
+      if (k === "s" || k === "arrowdown") {
+        player.dropTimer = 0.22;
+      }
     }
     keys.add(k);
   });
-  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("keyup", (e) => {
+    const k = e.key.toLowerCase();
+    keys.delete(k);
+    // Variable jump height: releasing jump early cuts upward speed
+    if ((k === "w" || k === "arrowup" || k === " ") && player.vy < -240) {
+      player.vy *= 0.55;
+    }
+  });
   canvas.addEventListener("pointerdown", () => triggerAttack());
 
   // UI buttons
@@ -218,7 +230,7 @@
     { x: 900, y: FLOOR_Y, angle: 0, vel: 0, flash: 0, hpPulse: 0 },
   ];
 
-  // Player (agile silhouette trainee)
+  // Player (agile volcanic trainee)
   const player = {
     x: 720,
     y: FLOOR_Y,
@@ -226,6 +238,13 @@
     vy: 0,
     facing: 1,
     grounded: true,
+    wasGrounded: true,
+    coyoteTimer: 0,
+    jumpBuffer: 0,
+    dropTimer: 0,
+    squashX: 1,
+    squashY: 1,
+    tilt: 0,
     attackTimer: 0,
     attackCooldown: 0,
     dashTimer: 0,
@@ -281,11 +300,13 @@
   }
 
   function triggerJump() {
-    if (player.grounded) {
-      player.vy = -590;
-      player.grounded = false;
-      spawnSparks(player.x, player.y - 4, 1, 6);
-    }
+    player.vy = -610;
+    player.grounded = false;
+    player.coyoteTimer = 0;
+    player.jumpBuffer = 0;
+    player.squashX = 0.82;
+    player.squashY = 1.22;
+    spawnSparks(player.x, player.y - 4, 1, 7);
   }
 
   function triggerDash() {
@@ -353,14 +374,18 @@
       }
     }
 
-    // Player movement
+    // Player smooth movement with acceleration, deceleration & air control
     const left = keys.has("a") || keys.has("arrowleft");
     const right = keys.has("d") || keys.has("arrowright");
+    const down = keys.has("s") || keys.has("arrowdown");
     const moveDir = (right ? 1 : 0) - (left ? 1 : 0);
+
+    if (player.dropTimer > 0) player.dropTimer -= dt;
+    if (player.jumpBuffer > 0) player.jumpBuffer -= dt;
 
     if (player.dashTimer > 0) {
       player.dashTimer -= dt;
-      if (Math.random() > 0.35) {
+      if (Math.random() > 0.3) {
         player.afterimages.push({
           x: player.x,
           y: player.y,
@@ -369,39 +394,69 @@
         });
       }
     } else {
-      const targetVx = moveDir * 340;
-      player.vx += (targetVx - player.vx) * Math.min(1, dt * 14);
+      const maxSpeed = 370;
+      const accel = player.grounded ? 16 : 9.5;
+      const decel = player.grounded ? 18 : 6;
+      const targetVx = moveDir * maxSpeed;
+      const rate = moveDir !== 0 ? accel : decel;
+      player.vx += (targetVx - player.vx) * Math.min(1, dt * rate);
+
+      if (Math.abs(player.vx) < 4 && moveDir === 0) player.vx = 0;
+
       if (moveDir !== 0) {
         player.facing = moveDir;
-        player.walkPhase += dt * 11;
+        player.walkPhase += dt * (9 + Math.abs(player.vx) * 0.012);
+      } else if (player.grounded) {
+        player.walkPhase *= 0.88;
       }
     }
+
+    // Smooth leaning tilt and squash/stretch recovery
+    const targetTilt = (player.vx / 370) * 0.14;
+    player.tilt += (targetTilt - player.tilt) * Math.min(1, dt * 12);
+    player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
+    player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
 
     if (player.dashCooldown > 0) player.dashCooldown -= dt;
     if (player.attackTimer > 0) player.attackTimer -= dt;
     if (player.attackCooldown > 0) player.attackCooldown -= dt;
 
+    // Coyote time & jump buffer
+    if (player.grounded) {
+      player.coyoteTimer = 0.11;
+    } else if (player.coyoteTimer > 0) {
+      player.coyoteTimer -= dt;
+    }
+
+    if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+      triggerJump();
+    }
+
     const prevY = player.y;
-    player.vy += 1450 * dt;
+    const gravity = down && !player.grounded ? 2100 : 1480;
+    player.vy = Math.min(980, player.vy + gravity * dt);
     player.x += player.vx * dt;
     player.y += player.vy * dt;
 
     // Room bounds
     player.x = Math.max(210, Math.min(WORLD_W - 210, player.x));
 
-    // Platform collisions (one-way from above)
+    // Platform collisions (one-way from above, droppable with S/Down)
+    player.wasGrounded = player.grounded;
     player.grounded = false;
-    for (const p of platforms) {
-      if (
-        player.vy >= 0 &&
-        prevY <= p.y + 8 &&
-        player.y >= p.y &&
-        player.x >= p.x - 16 &&
-        player.x <= p.x + p.w + 16
-      ) {
-        player.y = p.y;
-        player.vy = 0;
-        player.grounded = true;
+    if (player.dropTimer <= 0) {
+      for (const p of platforms) {
+        if (
+          player.vy >= 0 &&
+          prevY <= p.y + 8 &&
+          player.y >= p.y &&
+          player.x >= p.x - 16 &&
+          player.x <= p.x + p.w + 16
+        ) {
+          player.y = p.y;
+          player.vy = 0;
+          player.grounded = true;
+        }
       }
     }
 
@@ -410,6 +465,13 @@
       player.y = FLOOR_Y;
       player.vy = 0;
       player.grounded = true;
+    }
+
+    // Landing squash & spark puff
+    if (player.grounded && !player.wasGrounded) {
+      player.squashX = 1.2;
+      player.squashY = 0.82;
+      spawnSparks(player.x, player.y - 2, player.facing, 6);
     }
 
     // Afterimages
@@ -875,9 +937,28 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(x, y);
-    ctx.scale(facing, 1);
+    ctx.rotate(player.tilt * alpha);
+    ctx.scale(facing * (alpha === 1 ? player.squashX : 1), alpha === 1 ? player.squashY : 1);
 
-    const bob = player.grounded ? Math.sin(player.walkPhase) * 2.5 * Math.min(1, Math.abs(player.vx) / 200) : 0;
+    const speedRatio = Math.min(1, Math.abs(player.vx) / 260);
+    const breath = Math.sin(state.time * 3.2) * 1.4;
+    const bob = player.grounded ? Math.sin(player.walkPhase) * 2.8 * speedRatio + breath * (1 - speedRatio) : 0;
+
+    // Animated flowing scarf tail
+    const scarfWave = Math.sin(state.time * 8) * 4;
+    ctx.fillStyle = "#e04f1e";
+    ctx.beginPath();
+    ctx.moveTo(-6, -61 + bob);
+    ctx.quadraticCurveTo(
+      -20 - speedRatio * 18,
+      -54 + scarfWave + bob,
+      -30 - speedRatio * 24,
+      -42 + scarfWave * 1.4 + bob
+    );
+    ctx.lineTo(-24 - speedRatio * 18, -36 + scarfWave + bob);
+    ctx.quadraticCurveTo(-16, -48 + bob, -2, -55 + bob);
+    ctx.closePath();
+    ctx.fill();
 
     // Cloak
     ctx.fillStyle = "#160d10";
@@ -889,7 +970,7 @@
     ctx.fill();
 
     // Legs
-    const legSwing = player.grounded ? Math.sin(player.walkPhase) * 10 * Math.min(1, Math.abs(player.vx) / 200) : 8;
+    const legSwing = player.grounded ? Math.sin(player.walkPhase) * 11 * speedRatio : 8;
     ctx.strokeStyle = "#1f1214";
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
@@ -904,7 +985,7 @@
     ctx.fillStyle = "#2b191a";
     ctx.fillRect(-10, -62 + bob, 20, 38);
 
-    // Scarf accent
+    // Scarf collar accent
     ctx.fillStyle = "#ff6b2b";
     ctx.fillRect(-11, -64 + bob, 22, 6);
 
